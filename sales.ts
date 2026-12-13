@@ -11,7 +11,12 @@ const [command, arg = "", name = "", company = ""] = Bun.argv.slice(2);
 switch (command) {
   case "listen": {
     const secret = z.string().min(1).parse(process.env.AGENTMAIL_WEBHOOK_SECRET);
-    Bun.serve({ hostname: "127.0.0.1", port: 3010, fetch: webhook(secret, crm.ingest) });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: Bun.argv.includes("--ephemeral") ? 0 : 3010,
+      fetch: webhook(secret, crm.ingest),
+    });
+    console.log(new URL("/events", server.url).href);
     break;
   }
   case "expect":
@@ -19,6 +24,9 @@ switch (command) {
     break;
   case "list":
     console.log(JSON.stringify(crm.list(), null, 2));
+    break;
+  case "reminders":
+    console.log(JSON.stringify(crm.reminders(), null, 2));
     break;
   case "approve":
     crm.approve(arg);
@@ -60,5 +68,5 @@ switch (command) {
     break;
   }
   default:
-    throw Error("Choose listen, expect, list, approve, dispatch or handoff");
+    throw Error("Choose listen, expect, list, reminders, approve, dispatch or handoff");
 }

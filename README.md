@@ -15,6 +15,8 @@ bun run demo
 
 Maya from Orbit asks for an SSO demo for 80 users. The demo signs synthetic events with an ephemeral key, uses in-memory SQLite and simulates both approval and the AgentMail read and reply. Look for the 20-minute meeting proposal followed by `stopped: "response"` and `review_at: null`. Nothing leaves the process. CI runs `bun run typecheck`, `bun test` and the demo.
 
+For a reproducible local rehearsal, run `bun test http.test.ts`. This starts the actual CLI and webhook listener with a temporary database and sends signed requests over loopback. A Bun preload redirects only the child process's SDK traffic to a local HTTP fixture. The test checks the exact reply, kills and restarts processes, and verifies that a retry after acceptance reuses the same payload and key. It uses synthetic credentials and does not exercise real delivery.
+
 ## Connect a dedicated inbox
 
 1. Use one trusted local account, one working directory and one persistent disk. Run `umask 077` and copy `.env.example` to `.env`. Set `SALES_INBOX` to the lowercase AgentMail inbox address (also its inbox ID). The example assumes these match. Bun loads the file. Keep it private.
@@ -38,13 +40,13 @@ bun run sales dispatch "$OP"
 bun run sales list
 ```
 
-The app re-reads the original email, checks the sender and routing, then [replies in thread](https://docs.agentmail.to/api-reference/inboxes/messages/reply) to that single address with tracking off. A successful reply records the provider message ID and a four-day internal reminder (`review_at`, Unix milliseconds). Check reminders in `list`. A new message in the thread or from the same address clears the reminder and hands off. There is no automated follow-up or calendar booking.
+The app re-reads the original email, checks the sender and routing, then [replies in thread](https://docs.agentmail.to/api-reference/inboxes/messages/reply) to that single address with tracking off. A successful reply records the provider message ID and a four-day internal reminder (`review_at`, Unix milliseconds). Run `bun run sales reminders` to see open reminders in due-date order with UTC times. A new message in the thread or from the same address clears the reminder and hands off. There is no automated follow-up or calendar booking.
 
 ## What can send
 
 - One expected address can receive at most one logical reply over the life of this database. There is no free-form send command. A prior receipt or suppression prevents later enrollment. Simple ASCII mailboxes and simple display names only. Other formats need human handling in the inbox.
 - Only a plain-text inquiry mentioning a demo qualifies. The rules extract seat count and SSO interest. They can miss intent or negation. A deterministic template keeps inbox text out of executable tools and requires no model credentials or Eve runtime.
-- Multiple recipients, Reply-To, prior thread references, automation headers and unsafe labels block dispatch. Missing headers on the live read also stop it. Conflicting deliveries stop the related work. Bounce and complaint recipients are permanently suppressed locally, including events received before enrollment. Suppression covers this database alone.
+- Multiple recipients, Reply-To, prior thread references, common forwarding markers, automation headers and unsafe labels block dispatch. A different subject or plain-text body on the live read also stops the reply. Missing headers on the live read also stop it. Conflicting deliveries stop the related work. Bounce and complaint recipients are permanently suppressed locally, including events received before enrollment. Suppression covers this database alone.
 - At most 25 distinct operations per UTC day, including unsuccessful reservations. SQLite immediate transactions serialize writers across local processes. A reservation is the point of commitment. A later response, suppression or handoff cannot retract a call already committed, but prevents retries and reminders. Check for missed or delayed events before dispatch.
 
 ## Recover after interruption

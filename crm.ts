@@ -26,10 +26,12 @@ function singleRecipient(m: z.infer<typeof messageSchema>, inbox: string) {
     !m.bcc?.length &&
     !m.reply_to?.length &&
     !m.in_reply_to &&
+    !/^\s*(?:fwd?|re)\s*:/i.test(m.subject ?? "") &&
+    !/^-{2,}\s*(?:forwarded message|original message)\b/im.test(m.text ?? "") &&
     !m.labels.some((label) => /^(spam|blocked|unauthenticated)$/i.test(label)) &&
     !m.references?.length &&
     !Object.keys(m.headers ?? {}).some((h) =>
-      /^(auto-submitted|reply-to|precedence|list-id|in-reply-to|references)$/i.test(h),
+      /^(cc|bcc|resent-.+|auto-submitted|reply-to|precedence|list-id|in-reply-to|references)$/i.test(h),
     )
   );
 }
@@ -62,6 +64,14 @@ export function openCRM(db: Database, inbox: string) {
 
   return {
     list: () => db.query("SELECT * FROM leads").all(),
+
+    reminders: () =>
+      db
+        .query(
+          `SELECT address, company, thread, notes, datetime(review_at / 1000, 'unixepoch') AS due_utc
+        FROM leads WHERE review_at IS NOT NULL AND stopped IS NULL ORDER BY review_at`,
+        )
+        .all(),
 
     expect: db.transaction((address: string, name: string, company: string) => {
       address = email.parse(address);
@@ -174,7 +184,7 @@ export function openCRM(db: Database, inbox: string) {
         )
         .get(key);
       if (!candidate) throw Error("Unavailable");
-      const original = operation.parse(candidate);
+      const original = operation.extend({ subject: z.string(), request: z.string() }).parse(candidate);
       if (fingerprint(inbox, original) !== key) throw Error("Draft changed");
       const latest = messageSchema.parse(await read(original.parent));
       if (
@@ -182,6 +192,8 @@ export function openCRM(db: Database, inbox: string) {
         latest.message_id !== original.parent ||
         latest.thread_id !== original.thread ||
         mailbox(latest.from) !== original.address ||
+        (latest.subject ?? "") !== original.subject ||
+        latest.text !== original.request ||
         !latest.headers ||
         !singleRecipient(latest, inbox)
       ) {

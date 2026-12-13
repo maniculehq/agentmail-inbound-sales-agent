@@ -12,7 +12,7 @@ export type Contact = z.infer<typeof context>;
 export function qualify(request: string, { name, company }: Contact) {
   if (
     !/\bdemo\b/i.test(request) ||
-    /\b(stop|unsubscribe|cancel|remove|no|not|never|don't|decline)\b/i.test(request)
+    /\b(stop|unsubscribe|cancel|remove|no|not|never|don['’]t|opt[ -]?out|decline)\b/i.test(request)
   )
     return null;
   const seats = /\b([1-9]\d{0,4}) (?:users|seats|people)\b/i.exec(request)?.[1];

@@ -304,3 +304,84 @@ test("handoff during provider read prevents reservation", async () => {
   ).rejects.toThrow("Unavailable");
   expect(crm.list()[0]).toMatchObject({ state: "cancelled", first_attempt: null });
 });
+
+for (const change of [
+  { subject: "Fwd: demo request" },
+  { text: "Please opt out of demo messages" },
+  { text: "I don’t want a demo" },
+  { headers: { "Resent-To": inbox } },
+]) {
+  test(`do not queue ${JSON.stringify(change)}`, () => {
+    const crm = openCRM(new Database(":memory:"), inbox);
+    crm.expect(address, "Maya", "Orbit");
+    crm.ingest(eventSchema.parse({ ...inquiry, message: { ...message, ...change } }));
+    expect(crm.list()[0]).toMatchObject({ state: "cancelled", op: null });
+  });
+}
+
+test("a quoted display name on a new thread still cancels the reminder", async () => {
+  const { crm, op } = fixture();
+  crm.approve(op);
+  await crm.dispatch(op, read, accepted);
+  expect(crm.list()[0]).toMatchObject({ review_at: expect.any(Number) });
+  crm.ingest({
+    ...inquiry,
+    message: {
+      ...message,
+      from: '"Lee, Maya" <maya@example.org>',
+      message_id: "response",
+      thread_id: "another",
+    },
+  });
+  expect(crm.list()[0]).toMatchObject({ review_at: null, stopped: "response" });
+});
+
+for (const change of [
+  { cc: ["other@example.org"] },
+  { bcc: ["other@example.org"] },
+  { from: "someone@example.org" },
+  { to: [inbox, "other@example.org"] },
+  { subject: "Fwd: Sales" },
+  { headers: { Cc: "other@example.org" } },
+  { headers: { Bcc: "other@example.org" } },
+  { text: "Cancel the demo" },
+  { headers: { "Reply-To": "other@example.org" } },
+  { headers: { "Auto-Submitted": "auto-replied" } },
+]) {
+  test(`live read revokes approval for ${JSON.stringify(change)}`, async () => {
+    const { crm, op } = fixture();
+    crm.approve(op);
+    await expect(crm.dispatch(op, async () => ({ ...message, ...change }), accepted)).rejects.toThrow(
+      "Check the original email",
+    );
+    expect(crm.list()[0]).toMatchObject({ stopped: "routing changed", first_attempt: null });
+  });
+}
+
+test("recipient names on complaints suppress all recipients before registration", async () => {
+  const crm = openCRM(new Database(":memory:"), inbox);
+  const event = {
+    event_type: "message.complained",
+    complaint: {
+      ...envelope,
+      recipients: ["Maya <maya@example.org>", "leon@example.org"],
+    },
+  } satisfies SalesEvent;
+  const post = webhook(secret, crm.ingest);
+  expect((await post(signed(event))).status).toBe(204);
+  expect((await post(signed(event))).status).toBe(204);
+  expect(() => crm.expect(address, "Maya", "Orbit")).toThrow("Not eligible");
+  expect(() => crm.expect("leon@example.org", "Leon", "Orbit")).toThrow("Not eligible");
+});
+
+test("corruption of the approved reply cannot silently change retry bytes", async () => {
+  const { db, crm, op } = fixture();
+  crm.approve(op);
+  await expect(
+    crm.dispatch(op, read, async () => {
+      throw Error("interrupted");
+    }),
+  ).rejects.toThrow("interrupted");
+  db.exec("UPDATE leads SET body='other body', lease=0");
+  await expect(crm.dispatch(op, read, accepted)).rejects.toThrow("Draft changed");
+});

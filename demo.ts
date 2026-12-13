@@ -59,6 +59,7 @@ for (const message of [
         return "simulated";
       },
     );
+    console.log("Open review reminders", crm.reminders());
   } else {
     console.log(message.text, "\nCRM after", lead.stopped, crm.list());
   }

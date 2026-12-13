@@ -2,6 +2,7 @@ import { Webhook } from "svix";
 import { z } from "zod";
 
 export const email = z.email().toLowerCase();
+const recipient = z.string().transform(mailbox).pipe(email);
 const id = z.string().min(1);
 const envelope = z.object({ inbox_id: id, thread_id: id, message_id: id });
 export const messageSchema = envelope.extend({
@@ -22,13 +23,13 @@ export const eventSchema = z.discriminatedUnion("event_type", [
   z.object({
     event_type: z.literal("message.bounced"),
     bounce: envelope.extend({
-      recipients: z.array(z.object({ address: email })).min(1),
+      recipients: z.array(z.object({ address: recipient })).min(1),
     }),
   }),
   z.object({
     event_type: z.literal("message.complained"),
     complaint: envelope.extend({
-      recipients: z.array(email).min(1),
+      recipients: z.array(recipient).min(1),
     }),
   }),
 ]);
@@ -58,6 +59,6 @@ export function webhook(secret: string, save: (event: SalesEvent) => void) {
 
 // Accept only bare addresses or simple display names with one mailbox.
 export function mailbox(value: string) {
-  const address = /^[^<>,;@\r\n]*<([^<>]+)>$/.exec(value)?.[1] ?? value;
+  const address = /^(?:"[^"<>\r\n]*"\s*|[^"<>,;@\r\n]*)<([^<>]+)>$/.exec(value)?.[1] ?? value;
   return email.safeParse(address.trim()).data;
 }
